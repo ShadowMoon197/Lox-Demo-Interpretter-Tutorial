@@ -1,6 +1,7 @@
 package com.craftinginterpreters.lox;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Arrays;
 
 
 import static com.craftinginterpreters.lox.Token.TokenType.*;
@@ -74,7 +75,7 @@ class Parser {
         }
     }
 //**************************Primitive operation end***************************
-
+private int loopDepth=0;
     private Expr expression() {
         return assignment();
     }
@@ -88,14 +89,29 @@ class Parser {
     }
 
     private Stmt statement() {
+        if (match(BREAK)) return breakStatement();
         if (match(PRINT)) return printStatement();
         if (match(LEFT_BRACE)) return new Stmt.Block(block());
+        if (match(IF)) return ifStatement();
+        if (match(WHILE)) return whileStatement();
+        if (match(FOR)) return forStatement();
         return expressionStatement();}
     private Stmt printStatement() {
         Expr value = expression();
         consume(SEMICOLON, "Expect ';' after value.");
         return new Stmt.Print(value);
     }
+    private Stmt breakStatement() {
+        Token keyword = previous();
+        if (loopDepth == 0) {
+            throw error(keyword, "Cannot use 'break' outside of a loop.");
+        }
+        consume(SEMICOLON, "Expect ';' after 'break'.");
+        return new Stmt.Break(keyword);
+    }
+
+
+
     private Stmt varDeclaration() {
         Token name = consume(IDENTIFIER, "Expect variable name.");
         Expr initializer = null;
@@ -114,15 +130,75 @@ class Parser {
             return null;
         }
     }
+    //for gets built directy in parser no syntax tree nodes
+    private Stmt forStatement() {
+        consume(LEFT_PAREN, "Expect '(' after 'for'.");
+        Stmt initializer;
+        if(match(SEMICOLON)){
+            initializer=null;
+        }else if(match(VAR)){
+            initializer=varDeclaration();
+        }else{
+            initializer=expressionStatement();
+        }
+        Expr condition =null;
+        if(!check(SEMICOLON)){
+            condition =expression();
+        }
+        consume(SEMICOLON,"Expect ';' after loop condition.");
+
+        Expr increment =null;
+        if(!check(RIGHT_PAREN)){
+            increment =expression();
+        }
+        consume(RIGHT_PAREN,"Expect ')' after for clause.");
+        Stmt body =statement();
+        if (increment != null) {
+            body = new Stmt.Block(
+                    Arrays.asList(
+                            body,
+                            new Stmt.Expression(increment)));
+        }
+        if (condition == null) condition = new Expr.Literal(true);
+        body = new Stmt.While(condition, body);
+        if (initializer != null) {
+            body = new Stmt.Block(Arrays.asList(initializer, body));
+        }
+        return body;
+    }
+
+
+    private Stmt whileStatement() {
+        consume(LEFT_PAREN, "Expect '(' after 'while'.");
+        Expr condition = expression();
+        consume(RIGHT_PAREN, "Expect ')' after condition.");
+        loopDepth++;
+        Stmt body = statement();
+        loopDepth--;
+        return new Stmt.While(condition, body);
+    }
+    private Stmt ifStatement() {
+        consume(LEFT_PAREN,"Expect '(' after 'if'.");
+        Expr condition =expression();
+        consume(RIGHT_PAREN,"Expect ')' after if condition.");
+
+        Stmt thenBranch =statement();
+        Stmt elseBranch = null;
+        if(match(ELSE)){
+            elseBranch=statement();
+        }
+        return new Stmt.If(condition,thenBranch,elseBranch);
+    }
     private Stmt expressionStatement() {
         Expr expr = expression();
         consume(SEMICOLON, "Expect ';' after expression.");
         return new Stmt.Expression(expr);
     }
 
+    //to make sure we check for or first when working with logical operators we initialise as or then check if its and its weird but it works.
 
     private Expr assignment() {
-        Expr expr = equality();
+        Expr expr = or();
         if (match(EQUAL)) {
             Token equals = previous();
             Expr value = assignment();
@@ -134,6 +210,25 @@ class Parser {
         }
         return expr;
     }
+    private Expr or() {
+        Expr expr = and();
+        while (match(OR)) {
+            Token operator = previous();
+            Expr right = and();
+            expr = new Expr.Logical(expr, operator, right);
+        }
+        return expr;
+    }
+    private Expr and() {
+        Expr expr = equality();
+        while (match(AND)) {
+            Token operator = previous();
+            Expr right = equality();
+            expr = new Expr.Logical(expr, operator, right);
+        }
+        return expr;
+    }
+
             private Expr equality(){
         Expr expr=comparison();
         while(match(BANG_EQUAL,EQUAL_EQUAL)){
