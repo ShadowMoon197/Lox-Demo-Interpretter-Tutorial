@@ -18,6 +18,9 @@ public class Environment {
 
     Object get(Token name){
         if(values.containsKey(name.lexeme)){
+            if(values.get(name.lexeme) == null){
+                throw new RuntimeError(name,"the variable "+name.lexeme+" has no defined value");
+            }
             return values.get(name.lexeme); //Return value from current environment
         }
         if (enclosing != null) return enclosing.get(name); //Only search enclosing if not found locally
